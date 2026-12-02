@@ -37,15 +37,38 @@ class ChatbotController extends Controller
             $history[] = ['role' => 'assistant', 'content' => $reply];
             Cache::put($cacheKey, array_slice($history, -config('chatbot.max_history')), now()->addHours(2));
 
-            return response()->json(['success' => true, 'reply' => $reply]);
+            return response()->json(['success' => true, 'reply' => $reply, 'whatsapp_url' => $this->whatsappUrlFor($reply)]);
         } catch (\Exception $e) {
             Log::error('AI provider error', ['error' => $e->getMessage()]);
 
             return response()->json([
                 'success' => false,
                 'reply'   => 'Lo siento, el asistente no está disponible en este momento. Por favor intenta en unos minutos o contáctanos con un asesor por WhatsApp al ' . config('chatbot.contact_phone') . '.',
+                'whatsapp_url' => $this->whatsappUrl(),
             ], 503);
         }
+    }
+
+    /** Enlace wa.me (abre la app en móvil y WhatsApp Web en escritorio) al número de asesores. */
+    private function whatsappUrl(): ?string
+    {
+        $digits = preg_replace('/\D+/', '', (string) config('chatbot.contact_phone'));
+
+        return $digits === ''
+            ? null
+            : "https://wa.me/{$digits}?text=" . rawurlencode('Hola, vengo del asistente virtual de Master Color y quisiera hablar con un asesor.');
+    }
+
+    /** Devuelve el enlace solo si la respuesta deriva al cliente a WhatsApp o menciona el número. */
+    private function whatsappUrlFor(string $reply): ?string
+    {
+        $digits = preg_replace('/\D+/', '', (string) config('chatbot.contact_phone'));
+        $plain  = preg_replace('/\D+/', '', $reply);
+        $mentionsPhone = $digits !== '' && str_contains($plain, $digits);
+
+        return ($mentionsPhone || preg_match('/whats\s?app|\bwsp\b|\bwpp\b|asesor/iu', $reply))
+            ? $this->whatsappUrl()
+            : null;
     }
 
     /**
